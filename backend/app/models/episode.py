@@ -1,4 +1,3 @@
-
 import uuid
 from datetime import datetime
 from typing import Any
@@ -10,12 +9,13 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.db.mixins import UUIDPrimaryKeyMixin, TimestampMixin
+from app.db.mixins import TimestampMixin, UUIDPrimaryKeyMixin
 
 
 class Episode(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -31,6 +31,13 @@ class Episode(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "ix_episodes_tenant_created",
             "tenant_id",
             "created_at",
+        ),
+        Index(
+            "uq_episodes_tenant_idempotency_key",
+            "tenant_id",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
         ),
         Index(
             "ix_episodes_tenant_external_id",
@@ -49,6 +56,8 @@ class Episode(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=True,
     )
 
+    idempotency_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
     source: Mapped[str] = mapped_column(
         String(50),
         nullable=False,
@@ -61,7 +70,7 @@ class Episode(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
-        nullable=False,
+        nullable=True,
     )
 
     metadata_json: Mapped[dict[str, Any]] = mapped_column(

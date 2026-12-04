@@ -6,6 +6,8 @@ class Settings(BaseSettings):
     app_env: str = "development"
 
     database_url: str
+    demo_tenant_slug: str = "demo"
+    demo_tenant_name: str = "MemoryMesh Demo"
 
     google_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"

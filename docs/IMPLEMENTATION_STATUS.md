@@ -112,8 +112,14 @@ The following are core development tasks, not completed features.
 
 ### Memory ingestion
 
-- API for ingesting user memory.
-- Original episode persistence workflow.
+- Natural-language episode ingestion API is implemented at `POST /api/v1/ingestions`.
+- Original content is persisted in `episodes`; `GET /api/v1/ingestions/{id}` returns it within the configured tenant.
+- Tenant context is currently resolved from the server-side `DEMO_TENANT_SLUG` setting. Clients cannot choose a tenant in the request body.
+- `backend/scripts/seed_demo_tenant.py` creates that configured tenant idempotently; it refuses to silently reactivate a suspended tenant.
+- Optional idempotency keys are unique per tenant. Repeating a key with identical input returns the existing episode; reusing it for different input returns `409`.
+- Episode occurrence time is optional and timezone-aware when supplied.
+- The follow-up migration `8c12a4d9e6f1` adds this support without changing the applied initial migration.
+- Structured-claim ingestion remains unimplemented.
 - Structured claim extraction.
 - Pydantic validation of extracted claims.
 - Entity normalization and deduplication.
@@ -196,3 +202,11 @@ Prioritize a working vertical slice:
 Every important operation should have tests, tenant-isolation checks, and auditable outcomes.
 
 The objective is correctness and demonstrable functionality, not unnecessary infrastructure.
+
+## 9. Current implementation slice and validation
+
+The first ingestion slice adds server-resolved demo-tenant context, tenant-scoped episode persistence and lookup, request validation, and idempotency. Unit tests cover persistence, idempotency, invalid timestamps/content, and not-found lookup behavior.
+
+The new unit tests pass. The full test run reports **6 passed, 2 failed**: both failures are the pre-existing health/database checks because PostgreSQL is unreachable in the current environment. Ruff passes for the new/modified application and migration files when FastAPI's standard dependency-injection `B008` rule is ignored. The Alembic graph reports `8c12a4d9e6f1` as the sole head; applying the migration could not be verified without a running database.
+
+Known limitations: run `PYTHONPATH=. .venv/bin/python scripts/seed_demo_tenant.py` from `backend` after the database is available. This is a controlled demo context, not user authentication. The API does not yet extract claims or enqueue background processing, so `received` only means the source episode was stored.
