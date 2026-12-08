@@ -1,6 +1,5 @@
 import uuid
 from datetime import datetime
-from typing import Any
 
 from sqlalchemy import (
     CheckConstraint,
@@ -17,7 +16,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.db.mixins import UUIDPrimaryKeyMixin, TimestampMixin
+from app.db.mixins import TimestampMixin, UUIDPrimaryKeyMixin
 
 
 class Claim(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -25,7 +24,7 @@ class Claim(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     __table_args__ = (
         CheckConstraint(
-            "status IN ('pending', 'accepted', 'rejected', 'superseded', 'disputed')",
+            "status IN ('pending', 'accepted', 'rejected', 'superseded', 'disputed', 'retracted', 'merged')",
             name="ck_claims_status",
         ),
         CheckConstraint(
@@ -33,8 +32,14 @@ class Claim(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             name="ck_claims_confidence",
         ),
         CheckConstraint(
-            "valid_to IS NULL OR valid_from IS NULL OR valid_to >= valid_from",
+            "valid_to IS NULL OR valid_from IS NULL OR valid_to > valid_from",
             name="ck_claims_valid_period",
+        ),
+        CheckConstraint(
+            "(scope IS NULL AND scope_normalization_version IS NULL) OR "
+            "(scope IS NOT NULL AND jsonb_typeof(scope) = 'object' AND "
+            "scope_normalization_version = 'scope-v1')",
+            name="ck_claims_scope_state",
         ),
         UniqueConstraint(
             "tenant_id",
@@ -72,11 +77,21 @@ class Claim(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "predicate",
             postgresql_where="valid_to IS NULL",
         ),
+        Index(
+            "ix_claims_tenant_scope",
+            "scope",
+            postgresql_using="gin",
+            postgresql_where="scope IS NOT NULL",
+        ),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
 
     subject_entity_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+
+    # Original extraction surfaces are retained even when a verified alias is
+    # resolved to another canonical entity. Legacy rows remain NULL.
+    subject_text: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     predicate: Mapped[str] = mapped_column(
         String(150),
@@ -87,12 +102,14 @@ class Claim(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=True,
     )
 
+    object_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     object_value: Mapped[str | None] = mapped_column(
         Text,
         nullable=True,
     )
 
-    object_data: Mapped[dict[str, Any] | None] = mapped_column(
+    object_data: Mapped[str | int | float | bool | None] = mapped_column(
         JSONB,
         nullable=True,
     )
@@ -104,11 +121,17 @@ class Claim(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         server_default="pending",
     )
 
-    confidence: Mapped[float] = mapped_column(
+    confidence: Mapped[float | None] = mapped_column(
         Numeric(4, 3),
-        nullable=False,
-        default=0.5,
-        server_default="0.5",
+        nullable=True,
+    )
+
+    scope: Mapped[dict | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+
+    scope_normalization_version: Mapped[str | None] = mapped_column(
+        String(32), nullable=True
     )
 
     valid_from: Mapped[datetime | None] = mapped_column(
@@ -129,6 +152,5 @@ class Claim(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     def __repr__(self) -> str:
         return (
-            f"<Claim(id={self.id}, predicate={self.predicate}, "
-            f"status={self.status})>"
+            f"<Claim(id={self.id}, predicate={self.predicate}, status={self.status})>"
         )

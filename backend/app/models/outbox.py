@@ -9,6 +9,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     String,
+    Text,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -30,6 +31,13 @@ class OutboxEvent(UUIDPrimaryKeyMixin, Base):
             "attempts >= 0",
             name="ck_outbox_events_attempts",
         ),
+        CheckConstraint(
+            "(status = 'processing' AND lease_owner IS NOT NULL AND "
+            "lease_expires_at IS NOT NULL) OR "
+            "(status != 'processing' AND lease_owner IS NULL AND "
+            "lease_expires_at IS NULL)",
+            name="ck_outbox_events_lease_state",
+        ),
         ForeignKeyConstraint(
             ["tenant_id"],
             ["tenants.id"],
@@ -46,6 +54,12 @@ class OutboxEvent(UUIDPrimaryKeyMixin, Base):
             "ix_outbox_events_tenant_created",
             "tenant_id",
             "created_at",
+        ),
+        Index(
+            "ix_outbox_events_processing_lease",
+            "lease_expires_at",
+            "created_at",
+            postgresql_where="status = 'processing'",
         ),
     )
 
@@ -92,6 +106,14 @@ class OutboxEvent(UUIDPrimaryKeyMixin, Base):
         DateTime(timezone=True),
         nullable=True,
     )
+
+    lease_owner: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

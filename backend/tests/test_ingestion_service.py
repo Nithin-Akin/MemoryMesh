@@ -1,9 +1,8 @@
 import uuid
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
-from fastapi import HTTPException
-
 from app.models.episode import Episode
 from app.models.tenant import Tenant
 from app.schemas.ingestion import IngestionCreate
@@ -12,6 +11,7 @@ from app.services.ingestion_service import (
     get_episode,
     ingest_episode,
 )
+from fastapi import HTTPException
 
 
 class FakeSession:
@@ -24,6 +24,9 @@ class FakeSession:
     def scalar(self, statement):
         self.statement = statement
         return self.existing
+
+    def in_transaction(self):
+        return True
 
     def add(self, value):
         self.added.append(value)
@@ -43,9 +46,17 @@ def _request(**overrides):
     return IngestionCreate(**values)
 
 
-def test_ingestion_persists_original_content_under_resolved_tenant():
+def test_ingestion_persists_original_content_under_resolved_tenant(monkeypatch):
     tenant = Tenant(id=uuid.uuid4(), slug="demo", name="Demo")
     session = FakeSession()
+    monkeypatch.setattr(
+        "app.services.ingestion_service.allocate_tenant_revision",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            revision=1,
+            system_timestamp=datetime.now(UTC),
+            operation_id=uuid.uuid4(),
+        ),
+    )
 
     episode, created = ingest_episode(session, tenant, _request())
 
@@ -56,7 +67,7 @@ def test_ingestion_persists_original_content_under_resolved_tenant():
     assert episode.occurred_at is None
 
 
-def test_matching_idempotency_key_returns_existing_episode():
+def test_matching_idempotency_replay_consumes_revision_and_returns_existing_episode(monkeypatch):
     existing = Episode(
         id=uuid.uuid4(),
         tenant_id=uuid.uuid4(),
@@ -68,6 +79,13 @@ def test_matching_idempotency_key_returns_existing_episode():
         metadata_json={},
     )
     session = FakeSession(existing)
+    allocated = []
+    monkeypatch.setattr(
+        "app.services.ingestion_service.allocate_tenant_revision",
+        lambda _db, tenant_id, operation_type: allocated.append(
+            (tenant_id, operation_type)
+        ),
+    )
 
     episode, created = ingest_episode(
         session, Tenant(id=existing.tenant_id), _request()
@@ -75,7 +93,8 @@ def test_matching_idempotency_key_returns_existing_episode():
 
     assert episode is existing
     assert created is False
-    assert session.committed is False
+    assert session.committed is True
+    assert allocated == [(existing.tenant_id, "episode_ingested")]
 
 
 def test_reusing_idempotency_key_with_different_content_conflicts():

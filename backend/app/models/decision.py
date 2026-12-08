@@ -16,7 +16,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.db.mixins import UUIDPrimaryKeyMixin, TimestampMixin
+from app.db.mixins import TimestampMixin, UUIDPrimaryKeyMixin
 
 
 class MemoryDecision(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -28,6 +28,12 @@ class MemoryDecision(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             name="ck_memory_decisions_type",
         ),
         CheckConstraint(
+            "(decision_type IN ('accept', 'reject', 'supersede') "
+            "AND selected_claim_id IS NOT NULL) OR "
+            "(decision_type IN ('defer', 'dismiss') AND selected_claim_id IS NULL)",
+            name="ck_memory_decisions_selected_claim_required",
+        ),
+        CheckConstraint(
             "confidence IS NULL OR (confidence >= 0 AND confidence <= 1)",
             name="ck_memory_decisions_confidence",
         ),
@@ -35,6 +41,12 @@ class MemoryDecision(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "tenant_id",
             "id",
             name="uq_memory_decisions_tenant_id_id",
+        ),
+        UniqueConstraint(
+            "tenant_id",
+            "conflict_case_id",
+            "idempotency_key",
+            name="uq_memory_decisions_tenant_case_idempotency",
         ),
         ForeignKeyConstraint(
             ["tenant_id"],
@@ -53,6 +65,17 @@ class MemoryDecision(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             ["claims.tenant_id", "claims.id"],
             ondelete="RESTRICT",
             name="fk_memory_decisions_selected_claim",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "conflict_case_id", "selected_claim_id"],
+            [
+                "conflict_case_claims.tenant_id",
+                "conflict_case_claims.conflict_case_id",
+                "conflict_case_claims.claim_id",
+            ],
+            name="fk_memory_decisions_selected_case_claim",
+            deferrable=True,
+            initially="DEFERRED",
         ),
         Index(
             "ix_memory_decisions_tenant_conflict",
@@ -76,6 +99,11 @@ class MemoryDecision(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     decision_type: Mapped[str] = mapped_column(
         String(20),
+        nullable=False,
+    )
+
+    idempotency_key: Mapped[str] = mapped_column(
+        String(255),
         nullable=False,
     )
 

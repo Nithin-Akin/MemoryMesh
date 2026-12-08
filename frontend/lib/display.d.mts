@@ -1,0 +1,12 @@
+export function displayValue(value: unknown): string;
+export function formatPredicate(predicate: string | null | undefined): string;
+export function formatClaimText(input: { subject?: string | null; predicate?: string | null; object?: unknown }): string;
+export function humanizeIdentifier(value: string | null | undefined): string;
+export function ingestionStatusLabel(status: string | null | undefined): string;
+export function scopeLabel(state: string | null | undefined): string;
+export function confidenceLabel(confidence: number | null | undefined): string;
+export function displayDate(value: string | null | undefined): string;
+export function validityLabel(from: string | null, to: string | null): string;
+export function statusLabel(value: string | null | undefined): string;
+export function answerLabel(status: "ANSWER" | "QUALIFIED_ANSWER" | "CLARIFY" | "ABSTAIN"): string;
+export function isOpenConflict(status: string): boolean;

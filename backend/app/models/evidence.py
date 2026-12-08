@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.db.mixins import UUIDPrimaryKeyMixin, TimestampMixin
+from app.db.mixins import TimestampMixin, UUIDPrimaryKeyMixin
 
 
 class Evidence(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -33,6 +33,12 @@ class Evidence(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "tenant_id",
             "id",
             name="uq_evidence_tenant_id_id",
+        ),
+        UniqueConstraint(
+            "tenant_id",
+            "id",
+            "claim_id",
+            name="uq_evidence_tenant_id_claim_id",
         ),
         ForeignKeyConstraint(
             ["tenant_id", "claim_id"],
@@ -80,11 +86,9 @@ class Evidence(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=True,
     )
 
-    confidence: Mapped[float] = mapped_column(
+    confidence: Mapped[float | None] = mapped_column(
         Numeric(4, 3),
-        nullable=False,
-        default=0.5,
-        server_default="0.5",
+        nullable=True,
     )
 
     extraction_metadata: Mapped[dict[str, Any]] = mapped_column(

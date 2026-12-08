@@ -3,7 +3,7 @@ from sqlalchemy import CheckConstraint, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.db.mixins import UUIDPrimaryKeyMixin, TimestampMixin
+from app.db.mixins import TimestampMixin, UUIDPrimaryKeyMixin
 
 
 class Tenant(UUIDPrimaryKeyMixin, TimestampMixin, Base):

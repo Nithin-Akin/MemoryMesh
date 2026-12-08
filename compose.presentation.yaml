@@ -1,0 +1,99 @@
+name: memorymesh-presentation-isolated
+
+x-presentation-environment: &presentation_environment
+  APP_ENV: production
+  APP_NAME: MemoryMesh Presentation
+  DATABASE_URL: postgresql+psycopg://memorymesh_versioned_runtime:${MEMORYMESH_VERSIONED_RUNTIME_DB_PASSWORD}@presentation-db:5432/${POSTGRES_DB:-memorymesh_presentation}
+  DEMO_TENANT_SLUG: ${DEMO_TENANT_SLUG:-presentation}
+  DEMO_TENANT_NAME: ${DEMO_TENANT_NAME:-MemoryMesh Presentation}
+  GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+  GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+  JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env.presentation}
+  JWT_ISSUER: ${JWT_ISSUER:-memorymesh-presentation}
+  JWT_AUDIENCE: ${JWT_AUDIENCE:-memorymesh-presentation}
+  ACCESS_TOKEN_LIFETIME_MINUTES: ${ACCESS_TOKEN_LIFETIME_MINUTES:-15}
+
+services:
+  presentation-db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-memorymesh_presentation}
+      # Keep the presentation database owner independent of generic POSTGRES_USER
+      # values inherited from the main stack or the invoking shell.
+      POSTGRES_USER: memorymesh_presentation_owner
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.presentation}
+      MEMORYMESH_RUNTIME_DB_PASSWORD: ${MEMORYMESH_RUNTIME_DB_PASSWORD:?Set MEMORYMESH_RUNTIME_DB_PASSWORD in .env.presentation}
+      MEMORYMESH_VERSIONED_RUNTIME_DB_PASSWORD: ${MEMORYMESH_VERSIONED_RUNTIME_DB_PASSWORD:?Set MEMORYMESH_VERSIONED_RUNTIME_DB_PASSWORD in .env.presentation}
+    volumes:
+      - ./backend/docker/01-create-runtime-role.sh:/docker-entrypoint-initdb.d/01-create-runtime-role.sh:ro
+      - presentation_postgres_data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:55433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build:
+      context: ./backend
+    restart: "no"
+    environment:
+      <<: *presentation_environment
+      DATABASE_URL: postgresql+psycopg://memorymesh_presentation_owner:${POSTGRES_PASSWORD}@presentation-db:5432/${POSTGRES_DB:-memorymesh_presentation}
+    depends_on:
+      presentation-db:
+        condition: service_healthy
+    command: ["alembic", "upgrade", "head"]
+
+  api:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    environment: *presentation_environment
+    depends_on:
+      presentation-db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18001:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2)"
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+  frontend:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      MEMORYMESH_API_BASE_URL: http://api:8000
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:13001:3000"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/login').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 15s
+
+volumes:
+  presentation_postgres_data:
+    name: memorymesh_presentation_isolated_postgres_data

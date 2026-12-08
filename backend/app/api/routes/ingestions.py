@@ -3,16 +3,23 @@ import uuid
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_tenant
+from app.api.deps import get_current_tenant, require_tenant_history_writes_enabled
 from app.db.session import get_db
 from app.models.tenant import Tenant
 from app.schemas.ingestion import IngestionCreate, IngestionDetail, IngestionResponse
-from app.services.ingestion_service import get_episode, ingest_episode
+from app.services.ingestion_service import (
+    get_episode,
+    get_episode_processing_status,
+    ingest_episode,
+)
 
 router = APIRouter(prefix="/api/v1/ingestions", tags=["ingestions"])
 
 
-@router.post("", response_model=IngestionResponse, status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "", response_model=IngestionResponse, status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_tenant_history_writes_enabled)],
+)
 def create_ingestion(
     payload: IngestionCreate,
     db: Session = Depends(get_db),
@@ -22,7 +29,7 @@ def create_ingestion(
     return IngestionResponse(
         ingestion_id=episode.id,
         episode_id=episode.id,
-        status="received",
+        status="queued" if created else get_episode_processing_status(db, tenant, episode),
         created=created,
     )
 
@@ -37,7 +44,7 @@ def read_ingestion(
     return IngestionDetail(
         ingestion_id=episode.id,
         episode_id=episode.id,
-        status="received",
+        status=get_episode_processing_status(db, tenant, episode),
         created=False,
         source_type=episode.source,
         source_ref=episode.external_id,

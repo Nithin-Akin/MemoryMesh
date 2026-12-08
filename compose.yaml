@@ -1,0 +1,108 @@
+x-app-environment: &app_environment
+  APP_ENV: ${APP_ENV:-production}
+  APP_NAME: ${APP_NAME:-MemoryMesh}
+  DATABASE_URL: postgresql+psycopg://memorymesh_versioned_runtime:${MEMORYMESH_VERSIONED_RUNTIME_DB_PASSWORD}@db:5432/${POSTGRES_DB:-memorymesh}
+  DEMO_TENANT_SLUG: ${DEMO_TENANT_SLUG:-demo}
+  DEMO_TENANT_NAME: ${DEMO_TENANT_NAME:-MemoryMesh Demo}
+  GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+  GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+  JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
+  JWT_ISSUER: ${JWT_ISSUER:-memorymesh}
+  JWT_AUDIENCE: ${JWT_AUDIENCE:-memorymesh-api}
+  ACCESS_TOKEN_LIFETIME_MINUTES: ${ACCESS_TOKEN_LIFETIME_MINUTES:-15}
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-memorymesh}
+      POSTGRES_USER: ${POSTGRES_USER:-memorymesh}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      MEMORYMESH_RUNTIME_DB_PASSWORD: ${MEMORYMESH_RUNTIME_DB_PASSWORD:?Set MEMORYMESH_RUNTIME_DB_PASSWORD in .env}
+      MEMORYMESH_VERSIONED_RUNTIME_DB_PASSWORD: ${MEMORYMESH_VERSIONED_RUNTIME_DB_PASSWORD:?Set MEMORYMESH_VERSIONED_RUNTIME_DB_PASSWORD in .env}
+    volumes:
+      - ./backend/docker/01-create-runtime-role.sh:/docker-entrypoint-initdb.d/01-create-runtime-role.sh:ro
+      - memorymesh_postgres:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build:
+      context: ./backend
+    restart: "no"
+    environment:
+      <<: *app_environment
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-memorymesh}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-memorymesh}
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["alembic", "upgrade", "head"]
+
+  api:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    environment: *app_environment
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${MEMORYMESH_PORT:-8000}:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2)"
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+  worker:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    environment:
+      <<: *app_environment
+      MEMORYMESH_WORKER_TENANT_ID: ${MEMORYMESH_WORKER_TENANT_ID:-}
+      MEMORYMESH_WORKER_EVENT_ID: ${MEMORYMESH_WORKER_EVENT_ID:-}
+      MEMORYMESH_WORKER_EXCLUDE_EVENT_IDS: ${MEMORYMESH_WORKER_EXCLUDE_EVENT_IDS:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: ["python", "scripts/run_worker.py"]
+
+  frontend:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      MEMORYMESH_API_BASE_URL: http://api:8000
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${MEMORYMESH_FRONTEND_PORT:-3001}:3000"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/login').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 15s
+
+volumes:
+  memorymesh_postgres:

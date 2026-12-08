@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
 
+EXPECTED_ALEMBIC_HEAD = "91b5c7e2a640"
 
 engine = create_engine(
     settings.database_url,
@@ -25,5 +26,20 @@ def check_database_connection() -> bool:
             connection.execute(text("SELECT 1"))
         return True
 
+    except SQLAlchemyError:
+        return False
+
+
+def check_schema_current() -> bool:
+    try:
+        with engine.connect() as connection:
+            revisions = (
+                connection.execute(
+                    text("SELECT version_num FROM alembic_version ORDER BY version_num")
+                )
+                .scalars()
+                .all()
+            )
+        return revisions == [EXPECTED_ALEMBIC_HEAD]
     except SQLAlchemyError:
         return False

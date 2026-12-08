@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     DateTime,
     ForeignKeyConstraint,
     Index,
@@ -28,6 +29,11 @@ class AuditEvent(UUIDPrimaryKeyMixin, Base):
             ondelete="CASCADE",
             name="fk_audit_events_tenant",
         ),
+        ForeignKeyConstraint(
+            ["tenant_id", "tenant_revision"],
+            ["tenant_history_events.tenant_id", "tenant_history_events.revision"],
+            name="fk_audit_events_tenant_revision",
+        ),
         Index(
             "ix_audit_events_tenant_created",
             "tenant_id",
@@ -42,6 +48,8 @@ class AuditEvent(UUIDPrimaryKeyMixin, Base):
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+
+    tenant_revision: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     actor: Mapped[str] = mapped_column(
         String(100),

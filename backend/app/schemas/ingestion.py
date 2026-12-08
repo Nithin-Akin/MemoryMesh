@@ -35,7 +35,9 @@ class IngestionCreate(BaseModel):
 class IngestionResponse(BaseModel):
     ingestion_id: uuid.UUID
     episode_id: uuid.UUID
-    status: str
+    status: str = Field(
+        pattern="^(received|queued|processing|completed|failed)$"
+    )
     created: bool
 
 
