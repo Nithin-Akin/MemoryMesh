@@ -280,15 +280,7 @@ host PostgreSQL on port 5432.
   preserved and processing status should be checked before treating it as an
   extracted memory.
 
-## Project references
 
-- [Build specification](docs/PROJECT_BUILD_SPEC.md)
-- [Domain model design](docs/DOMAIN_MODEL_COMPLETION_DESIGN.md)
-- [Implementation status](docs/IMPLEMENTATION_STATUS.md)
-- [Final system status and verification notes](docs/FINAL_SYSTEM_STATUS.md)
-- [Domain model completion design](docs/DOMAIN_MODEL_COMPLETION_DESIGN.md)
-- [Research references](docs/RESEARCH_REFERENCES.md)
-- [Presentation runbook](docs/FINAL_DEMO_SCRIPT.md)
 
 ---
 
